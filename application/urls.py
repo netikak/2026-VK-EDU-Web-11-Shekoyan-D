@@ -9,7 +9,6 @@ urlpatterns = [
     path('', include('questions.urls')),
 ]
 
-# В режиме разработки отдаём загруженные пользователями файлы (аватарки)
 if 'debug_toolbar' in settings.INSTALLED_APPS:
     urlpatterns += [path('__debug__/', include('debug_toolbar.urls'))]
 
