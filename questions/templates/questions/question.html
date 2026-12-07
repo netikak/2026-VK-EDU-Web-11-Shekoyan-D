@@ -1,4 +1,5 @@
 {% extends 'core/base.html' %}
+{% load static %}
 
 {% block title %}AskPupkin: {{ question.title }}{% endblock %}
 
@@ -19,22 +20,30 @@
                 <a href="{{ tag.get_absolute_url }}">{{ tag }}</a>
                 {% endfor %}
             </div>
-            <span>Ответов: {{ question.answers_count }}</span>
+            <span>Ответов: <span id="answer-count">{{ question.answers_count }}</span></span>
         </div>
     </div>
 </article>
 
 <hr class="my-4 border-dark opacity-100">
 
-<section aria-label="Ответы">
+<p id="new-answer-notice" class="alert alert-info" role="alert" hidden>
+    На вопрос добавлен новый ответ. <a href="">Обновить страницу</a>
+</p>
+<section id="answer-list" aria-label="Ответы"
+         data-page="{{ page.number }}" data-channel="{{ channel }}"
+         data-ws-path="{{ websocket_path }}" data-token-url="{% url 'ajax:realtime_token' %}"
+         data-answer-url="{% url 'ajax:live_answer' question.pk 0 %}">
     {% for answer in page %}
         {% include 'questions/includes/answer_card.html' %}
     {% empty %}
-        <p>Ответов пока нет. Станьте первым!</p>
+        <p id="no-answers">Ответов пока нет. Станьте первым!</p>
     {% endfor %}
 </section>
 
-{% include 'core/includes/pagination.html' with aria_label='Страницы ответов' %}
+<div id="answer-pagination">
+    {% include 'core/includes/pagination.html' with aria_label='Страницы ответов' %}
+</div>
 
 <hr class="my-4 border-dark opacity-100">
 
@@ -50,5 +59,12 @@
     <button type="button" class="btn btn-secondary" disabled>Answer</button>
     <a class="ms-2" href="{% url 'login' %}?next={{ request.get_full_path|urlencode }}">Войдите, чтобы ответить</a>
 </div>
+{% endif %}
+{% endblock %}
+
+{% block scripts %}
+{% if realtime %}
+<script src="{% static 'questions/vendor/centrifuge/centrifuge.js' %}" defer></script>
+<script src="{% static 'questions/js/realtime.js' %}" defer></script>
 {% endif %}
 {% endblock %}

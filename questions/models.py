@@ -1,7 +1,10 @@
 from pathlib import Path
 from uuid import uuid4
 
+from dateutil.relativedelta import relativedelta
 from django.conf import settings
+from django.contrib.postgres.indexes import GinIndex
+from django.contrib.postgres.search import SearchQuery, SearchRank, SearchVector
 from django.core.validators import RegexValidator
 from django.db import models
 from django.db.models import Count, OuterRef, Q, Subquery, Sum, Value
@@ -11,6 +14,10 @@ from django.utils import timezone
 
 
 ANSWERS_PER_PAGE = 5
+
+
+def question_search_vector():
+    return SearchVector('title', config='russian') + SearchVector('text', config='russian')
 
 
 def avatar_upload_to(instance, filename):
@@ -53,6 +60,14 @@ class QuestionManager(models.Manager.from_queryset(QuestionQuerySet)):
     def hot(self, user=None):
         return self.for_display(user).order_by('-rating', '-created_at', '-pk')
 
+    def search(self, text):
+        vector = question_search_vector()
+        query = SearchQuery(text, config='russian', search_type='websearch')
+        return (
+            self.alias(search_vector=vector).filter(search_vector=query)
+            .alias(rank=SearchRank(vector, query)).order_by('-rank', '-pk')
+        )
+
     def by_tag(self, tag, user=None):
         return self.new(user).filter(tags=tag)
 
@@ -86,7 +101,11 @@ class Profile(models.Model):
 
 class TagManager(models.Manager):
     def popular(self):
-        return self.annotate(uses=Count('questions')).filter(uses__gt=0).order_by('-uses', 'name')
+        since = timezone.now() - relativedelta(months=3)
+        return (
+            self.filter(questions__created_at__gte=since).annotate(uses=Count('questions'))
+            .order_by('-uses', 'name')
+        )
 
 
 class Tag(models.Model):
@@ -130,7 +149,10 @@ class Question(models.Model):
         verbose_name = 'Вопрос'
         verbose_name_plural = 'Вопросы'
         ordering = ['-created_at', '-pk']
-        indexes = [models.Index(fields=['-created_at', '-id'], name='question_new_idx')]
+        indexes = [
+            models.Index(fields=['-created_at', '-id'], name='question_new_idx'),
+            GinIndex(question_search_vector(), name='question_search_gin'),
+        ]
 
     def __str__(self):
         return self.title
@@ -158,7 +180,10 @@ class Answer(models.Model):
         verbose_name = 'Ответ'
         verbose_name_plural = 'Ответы'
         ordering = ['created_at', 'pk']
-        indexes = [models.Index(fields=['question', 'created_at', 'id'], name='answer_page_idx')]
+        indexes = [
+            models.Index(fields=['question', 'created_at', 'id'], name='answer_page_idx'),
+            models.Index(fields=['created_at'], name='answer_created_idx'),
+        ]
         constraints = [
             models.UniqueConstraint(
                 fields=['question'], condition=models.Q(is_correct=True),

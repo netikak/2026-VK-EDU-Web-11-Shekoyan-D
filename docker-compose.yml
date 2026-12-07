@@ -1,4 +1,15 @@
-name: askpupkin-hw4
+name: askpupkin-hw5
+
+x-django: &django
+  image: askpupkin-hw5-django
+  build: .
+  env_file: .env.docker
+
+x-backend-dependencies: &backend-dependencies
+  db:
+    condition: service_healthy
+  redis:
+    condition: service_healthy
 services:
   db:
     image: postgres:16
@@ -13,25 +24,70 @@ services:
       interval: 2s
       timeout: 3s
       retries: 20
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 2s
+      timeout: 3s
+      retries: 20
+  centrifugo:
+    image: centrifugo/centrifugo:v6.2.2
+    command: ["centrifugo", "-c", "/centrifugo/config.json"]
+    environment:
+      CENTRIFUGO_CLIENT_TOKEN_HMAC_SECRET_KEY: ${CENTRIFUGO_CLIENT_TOKEN_HMAC_SECRET_KEY:?Укажите ключ подписи JWT в .env.docker}
+      CENTRIFUGO_HTTP_API_KEY: ${CENTRIFUGO_HTTP_API_KEY:?Укажите ключ HTTP API в .env.docker}
+      CENTRIFUGO_CLIENT_ALLOWED_ORIGINS: ${CENTRIFUGO_CLIENT_ALLOWED_ORIGINS:-http://localhost:8001 http://127.0.0.1:8001}
+    volumes:
+      - ./centrifugo/config.json:/centrifugo/config.json:ro
+  maildev:
+    image: maildev/maildev:2.2.1
+    ports:
+      - "127.0.0.1:1080:1080"
   web:
-    build: .
-    env_file: .env.docker
+    <<: *django
     volumes:
       - static_files:/app/static
       - media_files:/app/media
-    depends_on:
-      db:
-        condition: service_healthy
+    depends_on: *backend-dependencies
     command: >-
       sh -c "python manage.py migrate --noinput &&
              python manage.py collectstatic --noinput &&
-             python manage.py runserver 0.0.0.0:8000"
+             python manage.py runserver --noreload 0.0.0.0:8000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import socket; socket.create_connection(('127.0.0.1', 8000), 2).close()"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+  celery:
+    <<: *django
+    depends_on:
+      <<: *backend-dependencies
+      web:
+        condition: service_healthy
+      centrifugo:
+        condition: service_started
+      maildev:
+        condition: service_started
+    command: celery -A application worker --loglevel=INFO --concurrency=2
+  celerybeat:
+    <<: *django
+    depends_on:
+      redis:
+        condition: service_healthy
+      celery:
+        condition: service_started
+    command: celery -A application beat --loglevel=INFO
   nginx:
     build: ./nginx
     ports:
       - "127.0.0.1:8001:80"
     depends_on:
       - web
+      - centrifugo
     volumes:
       - static_files:/srv/static:ro
       - media_files:/srv/media:ro
@@ -39,3 +95,4 @@ volumes:
   postgres_data:
   static_files:
   media_files:
+  redis_data:

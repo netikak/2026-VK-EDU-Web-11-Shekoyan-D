@@ -37,5 +37,7 @@
     {% if user.is_authenticated %}
     <script src="{% static 'questions/js/actions.js' %}" defer></script>
     {% endif %}
+    <script src="{% static 'core/js/search.js' %}" defer></script>
+    {% block scripts %}{% endblock %}
 </body>
 </html>
