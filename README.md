@@ -1,4 +1,4 @@
-# AskPupkin · ДЗ5
+# AskPupkin · ДЗ6
 
 ## Запуск на macOS
 
@@ -10,27 +10,57 @@ cp -n .env.example .env.docker
 ```
 
 В `.env.docker` укажите `DB_HOST=db`, `REDIS_HOST=redis`, `EMAIL_HOST=maildev`
-и `CENTRIFUGO_API_URL=http://centrifugo:8000/api/publish`. Заполните `DB_PASSWORD`,
+и `CENTRIFUGO_API_URL=http://centrifugo:8000/api/publish`. Для окружения,
+перенесённого из ДЗ5, обновите `SITE_URL` и `CENTRIFUGO_CLIENT_ALLOWED_ORIGINS`
+по примеру в `.env.example`. Заполните `DB_PASSWORD`,
 `SECRET_KEY`, `CENTRIFUGO_HTTP_API_KEY` и
 `CENTRIFUGO_CLIENT_TOKEN_HMAC_SECRET_KEY`. Для каждого значения можно отдельно
-выполнить `openssl rand -hex 32`. Если PostgreSQL уже использует том ДЗ5,
+выполнить `openssl rand -hex 32`. Если PostgreSQL уже использует том ДЗ6,
 оставьте текущий пароль базы.
 
 ```sh
-docker compose --env-file .env.docker up --build -d
+docker compose --env-file .env.docker up --build -d --wait
 docker compose --env-file .env.docker ps
 docker compose --env-file .env.docker exec web python manage.py createsuperuser
 ```
 
-- Сайт и поиск по вопросам открываются на [localhost:8001](http://localhost:8001/).
-- Админка открывается на [localhost:8001/admin/](http://localhost:8001/admin/).
+- Сайт и поиск по вопросам открываются на [localhost](http://localhost/).
+- Админка открывается на [localhost/admin/](http://localhost/admin/).
 - Почта разработки доступна в [MailDev](http://localhost:1080/).
 
-Compose применяет миграции и собирает статику при запуске Django. PostgreSQL,
-Redis, статика и аватарки хранятся в именованных томах проекта `askpupkin-hw5`.
+Compose применяет миграции, собирает статику и запускает Django через Gunicorn
+с двумя синхронными воркерами. nginx отдаёт статику из собранного каталога,
+а файлы пользователей — из тома `uploads`. PostgreSQL,
+Redis, статика и аватарки хранятся в именованных томах проекта `askpupkin-hw6`.
 Для остановки с сохранением данных используйте `docker compose --env-file .env.docker down`.
 
-## Проверка функций
+## Проверка nginx и самостоятельного WSGI
+
+- [Статический sample.html](http://localhost/sample.html) отдаёт nginx.
+- [WSGI на порту 8081](http://localhost:8081/?tag=python&tag=django) выводит списки GET и POST в JSON. POST принимает формы `application/x-www-form-urlencoded`.
+- [Динамический ответ без кэша](http://localhost/bench/dynamic/) и
+  [тот же ответ с proxy_cache](http://localhost/bench/cached/) проксируются
+  в самостоятельное приложение на Gunicorn. Кэш включён только для тестового маршрута.
+
+```sh
+curl -sS 'http://localhost:8081/?tag=python&tag=django' --data 'name=David&empty='
+curl -fsS -D - -H 'Accept-Encoding: gzip' http://localhost/sample.html -o /dev/null
+curl -sSI http://localhost/bench/cached/
+curl -sSI http://localhost/bench/cached/
+```
+
+Первый запрос к новому ключу кэша возвращает `X-Cache: MISS`, следующий —
+`X-Cache: HIT`. У статики nginx выставляет `Expires` и `Cache-Control`.
+
+## Нагрузочное тестирование
+
+На macOS запустите `sh benchmarks/run.sh` при работающих контейнерах. Скрипт
+проверяет совпадение тел всех пяти ответов, прогревает кэш и последовательно
+запускает `ab`. Результаты замера и сравнение приведены в
+[отчёте](benchmarks/README.md), полный вывод сохранён в
+[results.txt](benchmarks/results.txt).
+
+## Проверка функций ДЗ5
 
 1. Зарегистрируйте пользователя с email, создайте вопрос и откройте его
    в обычном окне браузера и в приватном окне. В одном окне отправьте ответ.
