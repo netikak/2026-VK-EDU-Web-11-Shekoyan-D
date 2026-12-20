@@ -1,7 +1,7 @@
-name: askpupkin-hw5
+name: askpupkin-hw6
 
 x-django: &django
-  image: askpupkin-hw5-django
+  image: askpupkin-hw6-django
   build: .
   env_file: .env.docker
 
@@ -40,7 +40,7 @@ services:
     environment:
       CENTRIFUGO_CLIENT_TOKEN_HMAC_SECRET_KEY: ${CENTRIFUGO_CLIENT_TOKEN_HMAC_SECRET_KEY:?Укажите ключ подписи JWT в .env.docker}
       CENTRIFUGO_HTTP_API_KEY: ${CENTRIFUGO_HTTP_API_KEY:?Укажите ключ HTTP API в .env.docker}
-      CENTRIFUGO_CLIENT_ALLOWED_ORIGINS: ${CENTRIFUGO_CLIENT_ALLOWED_ORIGINS:-http://localhost:8001 http://127.0.0.1:8001}
+      CENTRIFUGO_CLIENT_ALLOWED_ORIGINS: ${CENTRIFUGO_CLIENT_ALLOWED_ORIGINS:-http://localhost http://127.0.0.1}
     volumes:
       - ./centrifugo/config.json:/centrifugo/config.json:ro
   maildev:
@@ -49,14 +49,16 @@ services:
       - "127.0.0.1:1080:1080"
   web:
     <<: *django
+    environment:
+      SITE_URL: ${SITE_URL:-http://localhost}
     volumes:
       - static_files:/app/static
-      - media_files:/app/media
+      - upload_files:/app/uploads
     depends_on: *backend-dependencies
     command: >-
       sh -c "python manage.py migrate --noinput &&
              python manage.py collectstatic --noinput &&
-             python manage.py runserver --noreload 0.0.0.0:8000"
+             exec gunicorn -c gunicorn.conf.py"
     healthcheck:
       test: ["CMD", "python", "-c", "import socket; socket.create_connection(('127.0.0.1', 8000), 2).close()"]
       interval: 2s
@@ -72,6 +74,8 @@ services:
         condition: service_started
       maildev:
         condition: service_started
+    environment:
+      SITE_URL: ${SITE_URL:-http://localhost}
     command: celery -A application worker --loglevel=INFO --concurrency=2
   celerybeat:
     <<: *django
@@ -81,18 +85,25 @@ services:
       celery:
         condition: service_started
     command: celery -A application beat --loglevel=INFO
+  wsgi-demo:
+    image: askpupkin-hw6-django
+    build: .
+    command: gunicorn -c gunicorn.conf.py standalone_wsgi:application
+    ports:
+      - "127.0.0.1:8081:8000"
   nginx:
     build: ./nginx
     ports:
-      - "127.0.0.1:8001:80"
+      - "127.0.0.1:80:80"
     depends_on:
       - web
       - centrifugo
+      - wsgi-demo
     volumes:
       - static_files:/srv/static:ro
-      - media_files:/srv/media:ro
+      - upload_files:/srv/uploads:ro
 volumes:
   postgres_data:
   static_files:
-  media_files:
+  upload_files:
   redis_data:

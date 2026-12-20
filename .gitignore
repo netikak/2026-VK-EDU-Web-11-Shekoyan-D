@@ -22,6 +22,7 @@ Thumbs.db
 db.sqlite3
 /static/
 /media/
+/uploads/
 
 # Environment variables
 .env
