@@ -3,6 +3,7 @@ from django.core.exceptions import ValidationError
 from django.db import transaction
 
 from .models import Answer, AnswerLike, Question, QuestionLike, Tag, Vote
+from .tasks import email_question_author, publish_new_answer
 
 
 MAX_ID = 2**63 - 1
@@ -57,6 +58,8 @@ class AnswerForm(forms.ModelForm):
         answer.question = question
         answer.author = author
         answer.save()
+        transaction.on_commit(lambda: publish_new_answer.delay(question.pk, answer.pk), robust=True)
+        transaction.on_commit(lambda: email_question_author.delay(answer.pk), robust=True)
         return answer
 
 

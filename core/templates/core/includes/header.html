@@ -1,5 +1,13 @@
 <header class="navbar gap-3 px-0 py-3 border-bottom border-dark">
     <a class="navbar-brand site-logo m-0 me-auto" href="{% url 'index' %}">AskPupkin</a>
+    <div class="position-relative flex-grow-1" role="search" id="question-search"
+         data-url="{% url 'ajax:search' %}">
+        <label class="visually-hidden" for="search-input">Поиск по вопросам</label>
+        <input type="search" class="form-control" id="search-input" placeholder="Поиск по вопросам"
+               autocomplete="off" aria-controls="search-results">
+        <div id="search-results" class="list-group position-absolute top-100 w-100 z-3 shadow"
+             aria-label="Подсказки поиска" hidden></div>
+    </div>
     {% if not hide_ask %}
         {% if user.is_authenticated %}
             <a class="btn btn-success btn-ask rounded-0 fw-bold" href="{% url 'ask' %}">ASK!</a>

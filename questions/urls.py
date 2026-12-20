@@ -4,6 +4,12 @@ from . import ajax, views
 
 
 ajax_patterns = [
+    path('search/', views.search_suggestions, name='search'),
+    path('realtime/token/', views.realtime_token, name='realtime_token'),
+    path(
+        'questions/<int:question_id>/answers/<int:answer_id>/',
+        views.live_answer, name='live_answer',
+    ),
     path('questions/vote/', ajax.vote_question, name='vote_question'),
     path('answers/vote/', ajax.vote_answer, name='vote_answer'),
     path('answers/correct/', ajax.correct_answer, name='correct_answer'),
